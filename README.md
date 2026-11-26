@@ -2,7 +2,7 @@
 
 Dashboard interactivo en Streamlit que comunica los resultados del análisis exploratorio de datos (EDA) del catálogo de sismos significativos del Servicio Geológico de Estados Unidos (USGS).
 
-**Dashboard publicado:** [PEGA AQUÍ LA URL DE STREAMLIT](https://share.streamlit.io)
+**Dashboard publicado:** [https://sismos-manuela.streamlit.app](https://sismos-manuela.streamlit.app)
 
 ## Descripción del proyecto
 
@@ -39,7 +39,7 @@ Elegí este dataset porque combina tres dimensiones que permiten un análisis co
 1. Instala Python 3.10 o superior.
 2. Clona el repositorio:
    ```bash
-   git clone https://github.com/USUARIO/sismos-dashboard.git
+   git clone https://github.com/Manuela15Arias/sismos-dashboard.git
    cd sismos-dashboard
    ```
 3. (Opcional) Crea y activa un entorno virtual:
