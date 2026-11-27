@@ -5,11 +5,14 @@ Autora: Manuela Arias Tamayo
 
 Extensión comunicativa del EDA de la Tarea 3 sobre el catálogo
 "Significant Earthquakes, 1965-2016" del USGS (Kaggle).
+
+Versión 2: incorpora los cambios aceptados en la revisión con IA (ejercicio T4-B)
+y el texto corregido del ejercicio T4-C.
 """
 
 import matplotlib.pyplot as plt
-import numpy as np
 import pandas as pd
+import plotly.express as px
 import seaborn as sns
 import streamlit as st
 from scipy import stats
@@ -40,6 +43,7 @@ TIPOS_EVENTO = {
     "Explosion": "Explosión",
     "Rock Burst": "Estallido de roca",
 }
+CATEGORIAS_MAGNITUD = ["Moderado (5,5-5,9)", "Fuerte (6,0-6,9)", "Mayor (7,0-7,9)", "Gran sismo (8,0 o más)"]
 
 
 # ---------------------------------------------------------------------------
@@ -49,29 +53,24 @@ TIPOS_EVENTO = {
 def cargar_datos(ruta: str = "database.csv") -> pd.DataFrame:
     df = pd.read_csv(ruta)
 
-    # La columna Date mezcla dos formatos: mm/dd/aaaa (casi todas) e ISO (3 filas)
+    # La columna Date mezcla dos formatos: mm/dd/aaaa (casi todas) e ISO (3 filas).
+    # Se convierten por separado para no perder ningún registro.
     fechas = pd.to_datetime(df["Date"], format="%m/%d/%Y", errors="coerce")
     faltan = fechas.isna()
     fechas[faltan] = pd.to_datetime(df.loc[faltan, "Date"], utc=True).dt.tz_localize(None)
     df["Fecha"] = fechas
     df["Año"] = df["Fecha"].dt.year
 
-    # Misma categorización de la Tarea 3, Parte 2 (USGS y escala de magnitud)
+    # Misma categorización de la Tarea 3, Parte 2 (USGS y escala de magnitud).
+    # El límite inferior es -2 para incluir las 3 profundidades negativas (focos casi en superficie).
     df["Categoria_profundidad"] = pd.cut(
-        df["Depth"],
-        bins=[-2, 70, 300, 700],
-        labels=list(PALETA_PROFUNDIDAD.keys()),
+        df["Depth"], bins=[-2, 70, 300, 700], labels=list(PALETA_PROFUNDIDAD.keys())
     )
     df["Categoria_magnitud"] = pd.cut(
-        df["Magnitude"],
-        bins=[5.49, 5.99, 6.99, 7.99, 10],
-        labels=["Moderado (5,5-5,9)", "Fuerte (6,0-6,9)", "Mayor (7,0-7,9)", "Gran sismo (8,0 o más)"],
+        df["Magnitude"], bins=[5.49, 5.99, 6.99, 7.99, 10], labels=CATEGORIAS_MAGNITUD
     )
     df["Tipo de evento"] = df["Type"].map(TIPOS_EVENTO)
     return df
-
-
-df = cargar_datos()
 
 
 def fmt(valor: float, decimales: int = 1) -> str:
@@ -79,12 +78,52 @@ def fmt(valor: float, decimales: int = 1) -> str:
     texto = f"{valor:,.{decimales}f}"
     return texto.replace(",", "X").replace(".", ",").replace("X", ".")
 
+
+def mapa_epicentros(datos: pd.DataFrame, titulo: str, altura: int = 520):
+    """Mapa geográfico interactivo de epicentros, coloreado por profundidad."""
+    fig = px.scatter_geo(
+        datos,
+        lat="Latitude",
+        lon="Longitude",
+        color="Categoria_profundidad",
+        color_discrete_map=PALETA_PROFUNDIDAD,
+        category_orders={"Categoria_profundidad": list(PALETA_PROFUNDIDAD.keys())},
+        size="Magnitude",
+        size_max=9,
+        opacity=0.6,
+        hover_data={"Fecha": "|%d/%m/%Y", "Magnitude": ":.1f", "Depth": ":.0f",
+                    "Latitude": False, "Longitude": False, "Categoria_profundidad": False},
+        labels={"Categoria_profundidad": "Profundidad", "Magnitude": "Magnitud",
+                "Depth": "Profundidad (km)"},
+        projection="natural earth",
+        title=titulo,
+    )
+    fig.update_geos(showcountries=True, countrycolor="#B9C2C0", showland=True,
+                    landcolor="#F1EFE9", showocean=True, oceancolor="#DCE8EE")
+    fig.update_layout(height=altura, margin=dict(l=0, r=0, t=50, b=0),
+                      legend=dict(orientation="h", y=-0.05))
+    st.plotly_chart(fig, width="stretch")
+
+
+# Si el archivo no está o tiene otro formato, se muestra un mensaje claro en lugar de un error
+try:
+    df = cargar_datos()
+except FileNotFoundError:
+    st.error("No se encontró el archivo database.csv. Debe estar en la misma carpeta que app.py.")
+    st.stop()
+except (KeyError, ValueError) as error:
+    st.error(f"El archivo database.csv no tiene el formato esperado: {error}")
+    st.stop()
+
 # ---------------------------------------------------------------------------
 # Sidebar: filtros que alimentan todas las secciones
 # ---------------------------------------------------------------------------
 with st.sidebar:
     st.header("Filtros")
-    st.caption("Todo el tablero se actualiza con lo que elijas aquí.")
+    st.caption(
+        "Los filtros actualizan todo el tablero. La comparación de la pestaña "
+        "Validación estadística usa solo los filtros de magnitud y años."
+    )
 
     # Filtro categórico 1: tipo de evento (multiselect)
     tipos = st.multiselect(
@@ -103,11 +142,7 @@ with st.sidebar:
 
     # Filtro numérico 1: magnitud (slider de rango)
     mag_min, mag_max = st.slider(
-        "Magnitud",
-        min_value=5.5,
-        max_value=9.1,
-        value=(5.5, 9.1),
-        step=0.1,
+        "Magnitud", min_value=5.5, max_value=9.1, value=(5.5, 9.1), step=0.1,
         help="Cada punto de magnitud equivale a unas 32 veces más energía liberada.",
     )
 
@@ -129,6 +164,10 @@ if profundidad_sel != "Todas":
     filtro &= df["Categoria_profundidad"] == profundidad_sel
 df_f = df[filtro]
 
+# Conteo visible junto a los filtros (sugerencia aceptada en T4-B)
+st.sidebar.divider()
+st.sidebar.metric("Eventos que cumplen los filtros", fmt(len(df_f), 0))
+
 # ---------------------------------------------------------------------------
 # Encabezado
 # ---------------------------------------------------------------------------
@@ -146,36 +185,111 @@ if df_f.empty:
     )
     st.stop()
 
-tab_exp, tab_vis, tab_val, tab_hall = st.tabs(
-    ["Exploración de datos", "Visualizaciones", "Validación estadística", "Hallazgos"]
+# Hallazgos va primero: un directivo quiere ver primero qué se encontró (sugerencia adaptada en T4-B)
+tab_hall, tab_exp, tab_vis, tab_val = st.tabs(
+    ["Hallazgos", "Exploración de datos", "Visualizaciones", "Validación estadística"]
 )
 
 # ---------------------------------------------------------------------------
-# Sección 1: Exploración de datos
+# Sección 1: Hallazgos (narrativa para audiencia no técnica)
+# ---------------------------------------------------------------------------
+with tab_hall:
+    st.subheader("Hallazgos")
+
+    st.markdown("""
+### ¿Qué analicé?
+Revisé el registro de los 23.412 eventos sísmicos fuertes (magnitud 5,5 o más) que ocurrieron en el
+mundo entre 1965 y 2016, publicado por el Servicio Geológico de Estados Unidos. Para cada evento se
+conoce la fecha, el lugar, la profundidad a la que se originó y su fuerza. Casi todos son terremotos
+naturales; menos del 1 % son explosiones, sobre todo pruebas nucleares.
+
+### ¿Qué encontré?
+- **Los terremotos se concentran en franjas muy definidas**, sobre todo alrededor del océano Pacífico
+  (de Chile a Japón e Indonesia). No ocurren al azar.
+- **La mayoría se origina cerca de la superficie:** la mitad ocurre a 33 km de profundidad o menos.
+  Unos pocos nacen muy abajo, hasta 700 km, y casi siempre en las mismas zonas.
+- **Un terremoto profundo no es más fuerte ni más débil que uno superficial:** la fuerza promedio
+  es prácticamente la misma a cualquier profundidad.
+- **Los grandes terremotos son escasos pero reales:** solo 40 superaron la magnitud 8 en 52 años,
+  entre ellos Sumatra en 2004 y Japón en 2011.
+- **Cada año se registran más eventos**, pero esto refleja en buena parte que los instrumentos de
+  medición mejoraron, no necesariamente que tiemble más.
+""")
+
+    # Visualización de apoyo 1: dónde ocurren
+    mapa_epicentros(df_f, "Cada punto es un terremoto: así se dibujan las zonas con más actividad", altura=460)
+
+    st.markdown("""
+### ¿Qué significa?
+- La actividad sísmica fuerte se concentra alrededor del océano Pacífico, donde está también la
+  costa pacífica de Colombia. Estos datos muestran dónde tiembla, no cuánto daño causa: para hablar
+  de riesgo hay que sumar cuánta población y qué tipo de construcciones hay en cada zona.
+- La mayoría de los terremotos se originan cerca de la superficie. La profundidad es uno de los
+  factores que influyen en cómo se sienten, junto con la fuerza, la distancia y el tipo de suelo.
+- No se puede usar la profundidad para anticipar qué tan fuerte será un terremoto.
+- Comparar décadas exige cuidado: un aumento en los registros no significa automáticamente más
+  actividad sísmica.
+""")
+
+    # Texto corregido del ejercicio T4-C
+    st.info(
+        "**Más estaciones de medición no significa terremotos más fuertes.** Cuando un terremoto es "
+        "captado por muchas estaciones para calcular su profundidad, casi siempre también es captado "
+        "por muchas para calcular su fuerza. Las dos cifras suben juntas porque dependen de lo mismo: "
+        "cuántas estaciones había cerca y funcionando en esa zona y en esa época. Eso no dice nada "
+        "sobre qué tan fuerte o profundo fue el terremoto. Además, este dato solo existe para 636 "
+        "eventos, casi todos posteriores al año 2000. **Recomendación:** al comparar zonas o décadas, "
+        "revisar cuántas estaciones registraron los eventos, porque donde hay pocas las mediciones "
+        "son menos precisas."
+    )
+
+    # Visualización de apoyo 2: cuántos terremotos hay de cada nivel de fuerza
+    conteo_cat = df_f["Categoria_magnitud"].value_counts().reindex(CATEGORIAS_MAGNITUD).fillna(0)
+    fig, ax = plt.subplots(figsize=(8, 3.5))
+    sns.barplot(x=conteo_cat.values, y=conteo_cat.index, color=COLOR_PRINCIPAL, ax=ax)
+    ax.set_title("Los terremotos muy fuertes son pocos, pero son los más destructivos")
+    ax.set_xlabel("Número de terremotos")
+    ax.set_ylabel("Nivel de fuerza")
+    for i, v in enumerate(conteo_cat.values):
+        ax.text(v, i, " " + fmt(v, 0), va="center", fontsize=9)
+    fig.tight_layout()
+    st.pyplot(fig)
+    plt.close(fig)
+
+    st.markdown("""
+### ¿Qué se recomendaría?
+1. **Usar este mapa como punto de partida** para priorizar estudios de preparación en las zonas con
+   más actividad, como el borde del Pacífico, y cruzarlo con datos de población e infraestructura.
+2. **No subestimar los eventos de magnitud 6 a 7:** son casi uno de cada tres y ocurren con
+   frecuencia en las mismas zonas.
+3. **Usar fuentes y periodos comparables** antes de concluir que la actividad sísmica aumenta o
+   disminuye, porque el registro cambió con la tecnología.
+""")
+
+# ---------------------------------------------------------------------------
+# Sección 2: Exploración de datos
 # ---------------------------------------------------------------------------
 with tab_exp:
     st.subheader("Exploración de datos")
 
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Eventos registrados", fmt(len(df_f), 0))
-    c2.metric("Magnitud media", fmt(df_f["Magnitude"].mean(), 2))
-    c3.metric(
-        "Desviación estándar de la magnitud",
-        fmt(df_f["Magnitude"].std(), 2) if len(df_f) > 1 else "—",
-        help="Qué tanto varían las magnitudes alrededor de la media.",
-    )
-    c4.metric("Profundidad media", f"{fmt(df_f['Depth'].mean())} km")
+    c2.metric("Magnitud media", fmt(df_f["Magnitude"].mean(), 2),
+              help="Fuerza promedio de los eventos seleccionados.")
+    c3.metric("Desviación estándar de la magnitud",
+              fmt(df_f["Magnitude"].std(), 2) if len(df_f) > 1 else "—",
+              help="Qué tanto varían las magnitudes alrededor de la media.")
+    c4.metric("Profundidad media", f"{fmt(df_f['Depth'].mean())} km",
+              help="Distancia promedio bajo la superficie a la que se originaron los eventos.")
 
     c5, c6, c7, c8 = st.columns(4)
     c5.metric("Profundidad mediana", f"{fmt(df_f['Depth'].median())} km",
               help="La mitad de los eventos ocurre a esta profundidad o menos.")
-    c6.metric(
-        "Desviación estándar de la profundidad",
-        f"{fmt(df_f['Depth'].std())} km" if len(df_f) > 1 else "—",
-    )
+    c6.metric("Desviación estándar de la profundidad",
+              f"{fmt(df_f['Depth'].std())} km" if len(df_f) > 1 else "—",
+              help="Qué tanto varían las profundidades alrededor de la media.")
     c7.metric("Magnitud máxima", fmt(df_f["Magnitude"].max()))
-    anio_pico = df_f["Año"].value_counts().idxmax()
-    c8.metric("Año con más eventos", f"{anio_pico}")
+    c8.metric("Año con más eventos", f"{df_f['Año'].value_counts().idxmax()}")
 
     columnas_tabla = {
         "Fecha": "Fecha",
@@ -201,8 +315,16 @@ with tab_exp:
     )
     st.caption("La tabla está ordenada de mayor a menor magnitud. Puedes ordenar por cualquier columna.")
 
+    # Descarga de los datos filtrados (sugerencia aceptada en T4-B)
+    st.download_button(
+        "Descargar los datos filtrados (CSV)",
+        data=tabla.to_csv(index=False, encoding="utf-8-sig"),
+        file_name="sismos_filtrados.csv",
+        mime="text/csv",
+    )
+
 # ---------------------------------------------------------------------------
-# Sección 2: Visualizaciones (gráficos de la Tarea 3, Parte 3, ahora filtrables)
+# Sección 3: Visualizaciones (gráficos de la Tarea 3, Parte 3, ahora filtrables)
 # ---------------------------------------------------------------------------
 with tab_vis:
     st.subheader("Visualizaciones")
@@ -234,80 +356,75 @@ with tab_vis:
             hue="Categoria_profundidad", hue_order=categorias, palette=PALETA_PROFUNDIDAD,
             inner="quartile", legend=False, ax=ax,
         )
-        ax.set_title("¿Los sismos profundos son más fuertes?")
+        ax.set_title("Magnitud de los eventos según su profundidad")
         ax.set_xlabel("Profundidad del foco")
         ax.set_ylabel("Magnitud")
         fig.tight_layout()
         st.pyplot(fig)
         plt.close(fig)
-        st.caption("Si las tres figuras se parecen, la fuerza del sismo no depende de su profundidad.")
+        st.caption(
+            "Cada figura muestra cómo se reparten las magnitudes: es más ancha donde hay más eventos. "
+            "Las líneas internas marcan el centro y la mitad central. Si las figuras se parecen, la "
+            "fuerza no cambia con la profundidad."
+        )
 
-    # Gráfico 3 (Tarea 3, gráfico 1): escalas de magnitud usadas
+    # Gráfico 3 (Tarea 3, gráfico 1): escalas de magnitud usadas; las menos usadas se agrupan
+    conteo_escalas = df_f["Magnitude Type"].fillna("Sin dato").value_counts()
+    if len(conteo_escalas) > 7:
+        conteo_escalas = pd.concat([
+            conteo_escalas.head(7),
+            pd.Series({"Otras escalas": conteo_escalas.iloc[7:].sum()}),
+        ])
+    fig, ax = plt.subplots(figsize=(7, 3.6))
+    sns.barplot(x=conteo_escalas.values, y=conteo_escalas.index, color=COLOR_PRINCIPAL, ax=ax)
+    ax.set_title("Escalas usadas para medir la magnitud")
+    ax.set_xlabel("Número de eventos")
+    ax.set_ylabel("Escala")
+    fig.tight_layout()
     col_c, col_d = st.columns(2)
     with col_c:
-        conteo_escalas = df_f["Magnitude Type"].value_counts().head(8)
-        fig, ax = plt.subplots(figsize=(7, 4))
-        sns.barplot(x=conteo_escalas.values, y=conteo_escalas.index, color=COLOR_PRINCIPAL, ax=ax)
-        ax.set_title("Escalas usadas para medir la magnitud")
-        ax.set_xlabel("Número de eventos")
-        ax.set_ylabel("Escala")
-        fig.tight_layout()
         st.pyplot(fig)
-        plt.close(fig)
         st.caption("MW y sus variantes (MWC, MWB, MWW) son la escala moderna para sismos grandes.")
+    plt.close(fig)
 
-    # Gráfico 4 (Tarea 3, gráfico 7): evolución anual
+    # Gráfico 4 (Tarea 3, gráfico 7): evolución anual, dividida en dos gráficos (sugerencia aceptada en T4-B)
+    por_anio = df_f.groupby("Año").agg(eventos=("ID", "count"), magnitud=("Magnitude", "mean"))
     with col_d:
-        por_anio = df_f.groupby("Año").agg(eventos=("ID", "count"), magnitud=("Magnitude", "mean"))
-        fig, ax1 = plt.subplots(figsize=(7, 4))
-        ax1.plot(por_anio.index, por_anio["eventos"], color=COLOR_PRINCIPAL, label="Eventos por año")
-        ax1.set_xlabel("Año")
-        ax1.set_ylabel("Eventos por año", color=COLOR_PRINCIPAL)
-        ax2 = ax1.twinx()
-        ax2.plot(por_anio.index, por_anio["magnitud"], color=COLOR_SECUNDARIO, label="Magnitud promedio")
-        ax2.set_ylabel("Magnitud promedio", color=COLOR_SECUNDARIO)
-        ax2.grid(False)
-        ax1.set_title("Eventos registrados y magnitud promedio por año")
-        fig.legend(loc="upper left", bbox_to_anchor=(0.1, 0.88), fontsize=8)
+        fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(7, 4.6), sharex=True)
+        ax1.plot(por_anio.index, por_anio["eventos"], color=COLOR_PRINCIPAL)
+        ax1.set_title("Eventos registrados por año")
+        ax1.set_ylabel("Eventos")
+        ax2.plot(por_anio.index, por_anio["magnitud"], color=COLOR_SECUNDARIO)
+        ax2.set_title("Magnitud promedio por año")
+        ax2.set_ylabel("Magnitud")
+        ax2.set_xlabel("Año")
         fig.tight_layout()
         st.pyplot(fig)
         plt.close(fig)
-        st.caption("Los picos coinciden con años de grandes terremotos y sus réplicas, como 2004 y 2011.")
+        st.caption("Los picos de eventos coinciden con años de grandes terremotos y sus réplicas, como 2004 y 2011.")
 
-    # Gráfico 5 (Tarea 3, gráfico 8): mapa de epicentros por profundidad
-    st.markdown("#### Dónde ocurren los eventos")
-    fig, ax = plt.subplots(figsize=(12, 5.5))
-    sns.scatterplot(
-        data=df_f, x="Longitude", y="Latitude", hue="Categoria_profundidad",
-        hue_order=[c for c in PALETA_PROFUNDIDAD if c in df_f["Categoria_profundidad"].unique()],
-        palette=PALETA_PROFUNDIDAD, size="Magnitude", sizes=(4, 80), alpha=0.6,
-        linewidth=0, ax=ax,
-    )
-    ax.set_title("Ubicación de los eventos según su profundidad y magnitud")
-    ax.set_xlabel("Longitud (oeste - este)")
-    ax.set_ylabel("Latitud (sur - norte)")
-    ax.set_xlim(-180, 180)
-    ax.set_ylim(-90, 90)
-    ax.legend(loc="lower left", fontsize=7, framealpha=0.9)
-    fig.tight_layout()
-    st.pyplot(fig)
-    plt.close(fig)
+    # Gráfico 5 (Tarea 3, gráfico 8): mapa geográfico interactivo (sugerencia adaptada en T4-B)
+    mapa_epicentros(df_f, "Ubicación de los eventos según su profundidad y magnitud")
     st.caption(
-        "Los puntos dibujan los bordes de las placas tectónicas, como el Cinturón de Fuego del Pacífico. "
-        "Los más oscuros (profundos) se concentran en zonas donde una placa se hunde bajo otra."
+        "Pasa el cursor sobre un punto para ver su fecha, magnitud y profundidad. Los puntos dibujan "
+        "los bordes de las placas tectónicas; los más oscuros (profundos) se concentran en zonas "
+        "donde una placa se hunde bajo otra."
     )
 
 # ---------------------------------------------------------------------------
-# Sección 3: Validación estadística (prueba t de la Tarea 3, Parte 1)
+# Sección 4: Validación estadística (prueba t de la Tarea 3, Parte 1)
 # ---------------------------------------------------------------------------
 with tab_val:
     st.subheader("Validación estadística")
     st.markdown(
         "**Pregunta:** ¿los sismos naturales ocurren a una profundidad distinta que las "
-        "explosiones nucleares, o la diferencia que vemos podría ser casualidad?"
+        "explosiones nucleares, o la diferencia que vemos podría deberse al azar?"
+    )
+    st.caption(
+        "Esta comparación usa los filtros de magnitud y años. Siempre incluye los dos tipos de "
+        "evento, sin importar lo elegido en el filtro de tipo, y no usa el filtro de profundidad."
     )
 
-    # La prueba usa magnitud y años filtrados, pero siempre compara ambos tipos de evento
     base = df[df["Magnitude"].between(mag_min, mag_max) & df["Año"].between(anio_min, anio_max)]
     sismos = base.loc[base["Type"] == "Earthquake", "Depth"]
     nucleares = base.loc[base["Type"] == "Nuclear Explosion", "Depth"]
@@ -319,22 +436,28 @@ with tab_val:
         )
     else:
         # Prueba t de Welch: no supone varianzas iguales (los grupos son muy distintos en tamaño)
-        t_stat, p_valor = stats.ttest_ind(sismos, nucleares, equal_var=False)
+        resultado = stats.ttest_ind(sismos, nucleares, equal_var=False)
+        intervalo = resultado.confidence_interval(confidence_level=0.95)
+        diferencia = sismos.mean() - nucleares.mean()
 
         v1, v2, v3 = st.columns(3)
-        v1.metric("Profundidad promedio de los sismos", f"{fmt(sismos.mean())} km", help=f"{fmt(len(sismos), 0)} sismos")
-        v2.metric("Profundidad promedio de las explosiones", f"{fmt(nucleares.mean())} km", help=f"{len(nucleares)} explosiones")
-        v3.metric("Diferencia", f"{fmt(sismos.mean() - nucleares.mean())} km")
+        v1.metric("Profundidad promedio de los sismos", f"{fmt(sismos.mean())} km",
+                  help=f"Calculada con {fmt(len(sismos), 0)} sismos.")
+        v2.metric("Profundidad promedio de las explosiones", f"{fmt(nucleares.mean())} km",
+                  help=f"Calculada con {fmt(len(nucleares), 0)} explosiones nucleares.")
+        v3.metric("Diferencia", f"{fmt(diferencia)} km")
+        st.caption(f"Se compararon {fmt(len(sismos), 0)} sismos naturales y {fmt(len(nucleares), 0)} explosiones nucleares.")
 
-        if p_valor < 0.05:
+        if resultado.pvalue < 0.05:
             st.success(
-                f"**La diferencia es real, no casualidad.** Los sismos naturales ocurren en promedio "
-                f"{sismos.mean() - nucleares.mean():.0f} km más abajo que las explosiones nucleares. "
-                "La probabilidad de ver una diferencia así por puro azar es prácticamente cero."
+                f"**Los datos muestran una diferencia clara.** Los sismos naturales se originan en "
+                f"promedio unos {fmt(diferencia, 0)} km más abajo que las explosiones nucleares. La "
+                "diferencia es tan grande frente a la variación de los datos que es muy poco probable "
+                "que se deba solo al azar."
             )
         else:
             st.warning(
-                "Con los filtros actuales la diferencia no es lo bastante clara para descartar que sea casualidad."
+                "Con los filtros actuales la diferencia no es lo bastante clara para descartar que se deba al azar."
             )
 
         st.markdown(
@@ -347,8 +470,10 @@ with tab_val:
 
         with st.expander("Detalle técnico (para quien lo necesite)"):
             st.write(
-                f"Prueba t de Welch para muestras independientes. t = {t_stat:.2f}, "
-                f"valor p = {p_valor:.2e}, nivel de significancia 0,05. "
+                f"Prueba t de Welch para muestras independientes. t = {fmt(resultado.statistic, 2)}, "
+                f"valor p {'menor que 0,001' if resultado.pvalue < 0.001 else '= ' + fmt(resultado.pvalue, 3)}, nivel de significancia 0,05. "
+                f"Intervalo de confianza del 95 % para la diferencia de medias: "
+                f"{fmt(intervalo.low)} a {fmt(intervalo.high)} km. "
                 "Se usa la versión de Welch porque los grupos tienen tamaños y dispersiones muy distintos."
             )
 
@@ -365,82 +490,6 @@ with tab_val:
         fig.tight_layout()
         st.pyplot(fig)
         plt.close(fig)
-
-# ---------------------------------------------------------------------------
-# Sección 4: Hallazgos (narrativa para audiencia no técnica)
-# ---------------------------------------------------------------------------
-with tab_hall:
-    st.subheader("Hallazgos")
-
-    st.markdown("""
-### ¿Qué analicé?
-Revisé el registro de los 23.412 eventos sísmicos fuertes (magnitud 5,5 o más) que ocurrieron en el
-mundo entre 1965 y 2016, publicado por el Servicio Geológico de Estados Unidos. Para cada evento se
-conoce la fecha, el lugar, la profundidad a la que se originó y su fuerza. Casi todos son terremotos
-naturales; menos del 1 % son explosiones, sobre todo pruebas nucleares.
-
-### ¿Qué encontré?
-- **Los terremotos se concentran en franjas muy definidas**, sobre todo alrededor del océano Pacífico
-  (de Chile a Japón e Indonesia). No ocurren al azar.
-- **La mayoría se origina cerca de la superficie:** la mitad ocurre a 33 km de profundidad o menos.
-  Unos pocos nacen muy abajo, hasta 700 km, y casi siempre en las mismas zonas.
-- **Un terremoto profundo no es más fuerte ni más débil que uno superficial:** la fuerza promedio
-  es prácticamente la misma a cualquier profundidad.
-- **Los grandes terremotos son escasos pero reales:** solo 40 superaron la magnitud 8 en 52 años,
-  entre ellos Sumatra en 2004 y Japón en 2011.
-- **Cada año se registran más eventos**, pero esto refleja en buena parte que los instrumentos de
-  medición mejoraron, no necesariamente que tiemble más.
-""")
-
-    # Visualización de apoyo 1: dónde ocurren (mapa sencillo)
-    fig, ax = plt.subplots(figsize=(11, 4.5))
-    ax.scatter(df_f["Longitude"], df_f["Latitude"], s=3, alpha=0.4, color=COLOR_SECUNDARIO)
-    ax.set_title("Cada punto es un terremoto: así se dibujan las zonas de mayor riesgo")
-    ax.set_xlabel("Del oeste (izquierda) al este (derecha)")
-    ax.set_ylabel("Del sur (abajo) al norte (arriba)")
-    ax.set_xlim(-180, 180)
-    ax.set_ylim(-90, 90)
-    fig.tight_layout()
-    st.pyplot(fig)
-    plt.close(fig)
-
-    st.markdown("""
-### ¿Qué significa?
-- El riesgo sísmico está muy localizado: los países del borde del Pacífico, incluida la costa
-  occidental de Colombia, enfrentan una amenaza mucho mayor que otras regiones.
-- Como la mayoría de los terremotos son superficiales, su efecto en la superficie suele ser más
-  fuerte, lo que vuelve más urgente la preparación en esas zonas.
-- No se puede usar la profundidad para anticipar qué tan fuerte será un terremoto.
-- Comparar décadas exige cuidado: un aumento en los registros no significa automáticamente más
-  actividad sísmica.
-""")
-
-    # Visualización de apoyo 2: cuántos terremotos fuertes hay de cada tipo
-    conteo_cat = df_f["Categoria_magnitud"].value_counts().reindex(
-        ["Moderado (5,5-5,9)", "Fuerte (6,0-6,9)", "Mayor (7,0-7,9)", "Gran sismo (8,0 o más)"]
-    )
-    fig, ax = plt.subplots(figsize=(8, 3.5))
-    sns.barplot(x=conteo_cat.values, y=conteo_cat.index, color=COLOR_PRINCIPAL, ax=ax)
-    ax.set_title("Los terremotos muy fuertes son pocos, pero son los más destructivos")
-    ax.set_xlabel("Número de terremotos")
-    ax.set_ylabel("Nivel de fuerza")
-    for i, v in enumerate(conteo_cat.fillna(0).values):
-        ax.text(v, i, " " + fmt(v, 0), va="center", fontsize=9)
-    fig.tight_layout()
-    st.pyplot(fig)
-    plt.close(fig)
-
-    st.markdown("""
-### ¿Qué se recomendaría?
-1. **Priorizar la preparación en las zonas del mapa** con mayor concentración de eventos, como el
-   borde del Pacífico, en normas de construcción, simulacros y planes de emergencia.
-2. **No subestimar los eventos de magnitud 6 a 7:** son casi uno de cada tres y ocurren con
-   frecuencia en las mismas zonas.
-3. **Usar fuentes y periodos comparables** antes de concluir que la actividad sísmica aumenta o
-   disminuye, porque el registro cambió con la tecnología.
-4. **Complementar este análisis** con datos de población e infraestructura para pasar de "dónde
-   tiembla" a "dónde el daño puede ser mayor".
-""")
 
 st.divider()
 st.caption(

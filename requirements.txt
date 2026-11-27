@@ -1,6 +1,6 @@
 streamlit>=1.50
 pandas
-numpy
 matplotlib
 seaborn
-scipy
+scipy>=1.11
+plotly
