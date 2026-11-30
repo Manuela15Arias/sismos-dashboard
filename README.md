@@ -1,4 +1,4 @@
-# Sismos significativos en el mundo, 1965-2016
+# Sismos significativos en el mundo, 1965–2016: ubicación, profundidad y magnitud
 
 Dashboard interactivo en Streamlit que comunica los resultados del análisis exploratorio de datos (EDA) del catálogo de sismos significativos del Servicio Geológico de Estados Unidos (USGS).
 

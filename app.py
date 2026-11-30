@@ -43,6 +43,12 @@ TIPOS_EVENTO = {
     "Explosion": "Explosión",
     "Rock Burst": "Estallido de roca",
 }
+ESCALAS = {
+    "MW": "Energía total liberada", "MWC": "Energía total liberada", "MWB": "Energía total liberada",
+    "MWW": "Energía total liberada", "MWR": "Energía total liberada",
+    "MB": "Ondas internas del sismo", "MS": "Ondas en la superficie",
+    "ML": "Medición local (cerca del sismo)", "MD": "Duración del registro",
+}
 CATEGORIAS_MAGNITUD = ["Moderado (5,5-5,9)", "Fuerte (6,0-6,9)", "Mayor (7,0-7,9)", "Gran sismo (8,0 o más)"]
 
 
@@ -70,6 +76,8 @@ def cargar_datos(ruta: str = "database.csv") -> pd.DataFrame:
         df["Magnitude"], bins=[5.49, 5.99, 6.99, 7.99, 10], labels=CATEGORIAS_MAGNITUD
     )
     df["Tipo de evento"] = df["Type"].map(TIPOS_EVENTO)
+    # Nombres comprensibles para las siglas de las escalas de magnitud
+    df["Escala"] = df["Magnitude Type"].map(ESCALAS).fillna("Otros métodos")
     return df
 
 
@@ -122,7 +130,7 @@ with st.sidebar:
     st.header("Filtros")
     st.caption(
         "Los filtros actualizan todo el tablero. La comparación de la pestaña "
-        "Validación estadística usa solo los filtros de magnitud y años."
+        "«¿Es real la diferencia?» usa solo los filtros de magnitud y años."
     )
 
     # Filtro categórico 1: tipo de evento (multiselect)
@@ -135,7 +143,7 @@ with st.sidebar:
 
     # Filtro categórico 2: profundidad del foco (selectbox)
     profundidad_sel = st.selectbox(
-        "Profundidad del foco",
+        "Profundidad de origen",
         options=["Todas"] + list(PALETA_PROFUNDIDAD.keys()),
         help="Superficial: hasta 70 km bajo tierra. Profundo: más de 300 km.",
     )
@@ -171,7 +179,7 @@ st.sidebar.metric("Eventos que cumplen los filtros", fmt(len(df_f), 0))
 # ---------------------------------------------------------------------------
 # Encabezado
 # ---------------------------------------------------------------------------
-st.title("¿Dónde y a qué profundidad tiembla con más fuerza?")
+st.title("Sismos significativos en el mundo, 1965–2016: ubicación, profundidad y magnitud")
 st.markdown(
     "Sismos de magnitud 5,5 o más registrados en el mundo entre 1965 y 2016, según el "
     "Servicio Geológico de Estados Unidos (USGS). Tablero basado en el análisis exploratorio "
@@ -187,7 +195,7 @@ if df_f.empty:
 
 # Hallazgos va primero: un directivo quiere ver primero qué se encontró (sugerencia adaptada en T4-B)
 tab_hall, tab_exp, tab_vis, tab_val = st.tabs(
-    ["Hallazgos", "Exploración de datos", "Visualizaciones", "Validación estadística"]
+    ["Hallazgos", "Exploración de datos", "Visualizaciones", "¿Es real la diferencia?"]
 )
 
 # ---------------------------------------------------------------------------
@@ -247,7 +255,7 @@ naturales; menos del 1 % son explosiones, sobre todo pruebas nucleares.
     conteo_cat = df_f["Categoria_magnitud"].value_counts().reindex(CATEGORIAS_MAGNITUD).fillna(0)
     fig, ax = plt.subplots(figsize=(8, 3.5))
     sns.barplot(x=conteo_cat.values, y=conteo_cat.index, color=COLOR_PRINCIPAL, ax=ax)
-    ax.set_title("Los terremotos muy fuertes son pocos, pero son los más destructivos")
+    ax.set_title("Los terremotos muy fuertes son los menos frecuentes")
     ax.set_xlabel("Número de terremotos")
     ax.set_ylabel("Nivel de fuerza")
     for i, v in enumerate(conteo_cat.values):
@@ -274,20 +282,25 @@ with tab_exp:
 
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Eventos registrados", fmt(len(df_f), 0))
-    c2.metric("Magnitud media", fmt(df_f["Magnitude"].mean(), 2),
+    c2.metric("Magnitud promedio", fmt(df_f["Magnitude"].mean(), 2),
               help="Fuerza promedio de los eventos seleccionados.")
-    c3.metric("Desviación estándar de la magnitud",
+    c3.metric("Variación típica de la magnitud (±)",
               fmt(df_f["Magnitude"].std(), 2) if len(df_f) > 1 else "—",
-              help="Qué tanto varían las magnitudes alrededor de la media.")
-    c4.metric("Profundidad media", f"{fmt(df_f['Depth'].mean())} km",
+              help="Cuánto se alejan normalmente las magnitudes del promedio. "
+                   "Un valor pequeño indica que la mayoría tiene una fuerza parecida. "
+                   "Técnicamente es la desviación estándar.")
+    c4.metric("Profundidad promedio", f"{fmt(df_f['Depth'].mean())} km",
               help="Distancia promedio bajo la superficie a la que se originaron los eventos.")
 
     c5, c6, c7, c8 = st.columns(4)
-    c5.metric("Profundidad mediana", f"{fmt(df_f['Depth'].median())} km",
-              help="La mitad de los eventos ocurre a esta profundidad o menos.")
-    c6.metric("Desviación estándar de la profundidad",
+    c5.metric("Profundidad del evento del medio", f"{fmt(df_f['Depth'].median())} km",
+              help="La mitad de los eventos ocurre a esta profundidad o menos. "
+                   "Técnicamente es la mediana.")
+    c6.metric("Variación típica de la profundidad (±)",
               f"{fmt(df_f['Depth'].std())} km" if len(df_f) > 1 else "—",
-              help="Qué tanto varían las profundidades alrededor de la media.")
+              help="Cuánto se alejan normalmente las profundidades del promedio. "
+                   "Es alta porque hay unos pocos eventos muy profundos. "
+                   "Técnicamente es la desviación estándar.")
     c7.metric("Magnitud máxima", fmt(df_f["Magnitude"].max()))
     c8.metric("Año con más eventos", f"{df_f['Año'].value_counts().idxmax()}")
 
@@ -300,7 +313,7 @@ with tab_exp:
         "Categoria_profundidad": "Categoría de profundidad",
         "Magnitude": "Magnitud",
         "Categoria_magnitud": "Categoría de magnitud",
-        "Magnitude Type": "Escala de magnitud",
+        "Escala": "Método de medición",
     }
     tabla = (
         df_f[list(columnas_tabla)]
@@ -357,7 +370,7 @@ with tab_vis:
             inner="quartile", legend=False, ax=ax,
         )
         ax.set_title("Magnitud de los eventos según su profundidad")
-        ax.set_xlabel("Profundidad del foco")
+        ax.set_xlabel("Profundidad de origen")
         ax.set_ylabel("Magnitud")
         fig.tight_layout()
         st.pyplot(fig)
@@ -369,22 +382,28 @@ with tab_vis:
         )
 
     # Gráfico 3 (Tarea 3, gráfico 1): escalas de magnitud usadas; las menos usadas se agrupan
-    conteo_escalas = df_f["Magnitude Type"].fillna("Sin dato").value_counts()
-    if len(conteo_escalas) > 7:
-        conteo_escalas = pd.concat([
-            conteo_escalas.head(7),
-            pd.Series({"Otras escalas": conteo_escalas.iloc[7:].sum()}),
-        ])
+    # Las siglas se agrupan en métodos con nombres comprensibles (sugerencia del tutor)
+    conteo_escalas = df_f["Escala"].value_counts()
     fig, ax = plt.subplots(figsize=(7, 3.6))
     sns.barplot(x=conteo_escalas.values, y=conteo_escalas.index, color=COLOR_PRINCIPAL, ax=ax)
-    ax.set_title("Escalas usadas para medir la magnitud")
+    ax.set_title("Métodos usados para medir la fuerza de los sismos")
     ax.set_xlabel("Número de eventos")
-    ax.set_ylabel("Escala")
+    ax.set_ylabel("")
     fig.tight_layout()
     col_c, col_d = st.columns(2)
     with col_c:
         st.pyplot(fig)
-        st.caption("MW y sus variantes (MWC, MWB, MWW) son la escala moderna para sismos grandes.")
+        st.caption(
+            "Hay varias formas de calcular la magnitud. La más usada hoy para sismos grandes se "
+            "basa en la energía total liberada; las demás miden ciertas ondas del sismo y pueden "
+            "quedarse cortas en los eventos más fuertes. En el detalle técnico están las siglas."
+        )
+        with st.expander("Detalle técnico: siglas de las escalas"):
+            st.write(
+                "Energía total liberada: MW, MWC, MWB, MWW y MWR (magnitud de momento). "
+                "Ondas internas: MB. Ondas superficiales: MS. Cercanía al sismo: ML. "
+                "Duración del registro: MD. Otras: MH."
+            )
     plt.close(fig)
 
     # Gráfico 4 (Tarea 3, gráfico 7): evolución anual, dividida en dos gráficos (sugerencia aceptada en T4-B)
@@ -412,10 +431,11 @@ with tab_vis:
     )
 
 # ---------------------------------------------------------------------------
-# Sección 4: Validación estadística (prueba t de la Tarea 3, Parte 1)
+# Sección 4: Validación estadística (prueba t de la Tarea 3, Parte 1), con nombre en lenguaje cotidiano
 # ---------------------------------------------------------------------------
 with tab_val:
-    st.subheader("Validación estadística")
+    st.subheader("¿Es real la diferencia de profundidad?")
+    st.caption("Validación estadística: comprobación de que una diferencia observada no se debe a la casualidad.")
     st.markdown(
         "**Pregunta:** ¿los sismos naturales ocurren a una profundidad distinta que las "
         "explosiones nucleares, o la diferencia que vemos podría deberse al azar?"
